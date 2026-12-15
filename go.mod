@@ -3,6 +3,7 @@ module sigs.k8s.io/in-memory-node-liveness-detector
 go 1.27.0
 
 require (
+	github.com/spf13/pflag v1.1.0
 	k8s.io/api v0.0.0-20261110004848-54115355ef80
 	k8s.io/apimachinery v0.36.0-alpha.2.0.20261111054554-99ecaa0b26e4
 	k8s.io/client-go v0.0.0-20261109205458-5297d7d6d360
@@ -24,7 +25,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
-	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect

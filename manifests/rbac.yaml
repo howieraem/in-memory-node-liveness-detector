@@ -1,0 +1,88 @@
+# Copyright The Kubernetes Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: in-memory-node-liveness-detector
+  namespace: kube-system
+---
+# The DaemonSet heartbeat agent requires zero Kubernetes API permissions.
+# Its ServiceAccount exists solely to mint audience-scoped, node-bound
+# projected JWTs verified locally by the detector via OIDC/JWKS.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: in-memory-node-liveness-agent
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: in-memory-node-liveness-detector
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["nodes/status"]
+    verbs: ["patch"]
+  # Needed in default --heartbeat-auth-mode=oidc-jwks to fetch OIDC discovery
+  # metadata and public signing keys directly from kube-apiserver (zero
+  # TokenReview QPS).
+  - nonResourceURLs:
+      - "/.well-known/openid-configuration"
+      - "/openid/v1/jwks"
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: in-memory-node-liveness-detector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: in-memory-node-liveness-detector
+subjects:
+  - kind: ServiceAccount
+    name: in-memory-node-liveness-detector
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: in-memory-node-liveness-detector-leader-election
+  namespace: kube-system
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["in-memory-node-liveness-detector"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: in-memory-node-liveness-detector-leader-election
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: in-memory-node-liveness-detector-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: in-memory-node-liveness-detector
+    namespace: kube-system

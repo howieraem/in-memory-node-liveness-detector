@@ -1,0 +1,140 @@
+# Copyright The Kubernetes Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Headless Service exposing all ready detector replicas via DNS A/AAAA records
+# so the DaemonSet agent fans out heartbeats to both leader and standby pods.
+# Keeping standbys warm avoids false demotions on failover and avoids
+# leader-gated readiness issues (Available=False, RollingUpdate stalls, PDB deadlocks).
+apiVersion: v1
+kind: Service
+metadata:
+  name: in-memory-node-liveness-detector
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: in-memory-node-liveness-detector
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: in-memory-node-liveness-detector
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: in-memory-node-liveness-detector
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: in-memory-node-liveness-detector
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: in-memory-node-liveness-detector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: in-memory-node-liveness-detector
+    spec:
+      serviceAccountName: in-memory-node-liveness-detector
+      priorityClassName: system-cluster-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: in-memory-node-liveness-detector
+      containers:
+        - name: detector
+          image: registry.k8s.io/in-memory-node-liveness-detector/in-memory-node-liveness-detector:v0.1.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - /detector
+          args:
+            - --leader-elect=true
+            - --leader-elect-lease-namespace=kube-system
+            - --leader-elect-lease-name=in-memory-node-liveness-detector
+            - --signal-mode=push
+            - --heartbeat-listen-addr=:8080
+            - --heartbeat-auth-mode=oidc-jwks
+            - --heartbeat-grace-period=30s
+            - --probe-interval=5s
+            - --failure-threshold=3
+            - --warmup-duration=20s
+            - --node-startup-grace=60s
+            - --max-pause-resets=3
+            - --demotions-per-pass=2
+            - --mass-failure-threshold=0.55
+            - --max-mass-deferral=15m
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: in-memory-node-liveness-detector
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: in-memory-node-liveness-detector
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: in-memory-node-liveness-detector
